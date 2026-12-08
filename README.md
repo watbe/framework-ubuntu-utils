@@ -4,6 +4,8 @@ A small collection of utilities to improve the Ubuntu experience on the Framewor
 
 ## Utilities
 
+- [Dock wake diagnostics](dock-wake-diagnostics/README.md) records suspend/resume state and can keep the laptop awake on AC with a specific dock connected, avoiding intermittent external-monitor resume failures.
+
 - [ZSA Keymapp permissions fix](zsa-keymapp-fix/README.md) grants plugdev members access to ZSA keyboards so Keymapp can connect without permission errors.
 - [Magic Trackpad fix](magic-trackpad-fix/README.md) keeps a wired Apple Magic Trackpad 2 working when the laptop lid is closed by marking it as an external touchpad.
 - [USB and Bluetooth suspend wake](mouse-wakeup/README.md) lets you choose eligible devices, including mice and Bluetooth trackpads, that may wake the laptop from suspend.
