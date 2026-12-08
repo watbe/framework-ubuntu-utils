@@ -45,7 +45,8 @@ class WakeTests(unittest.TestCase):
         root = Path(self.temp.name)
         self.sys = root / 'sys'
         self.patch = patch.multiple(wake, SYS=self.sys, RULE=root / 'rules/91-wake.rules',
-                                    LEGACY_RULE=root / 'rules/91-old.rules', STATE=root / 'state/state.json')
+                                    LEGACY_RULE=root / 'rules/91-old.rules', STATE=root / 'state/state.json',
+                                    HELPER=root / 'libexec/framework-input-wakeup')
         self.patch.start()
         self.addCleanup(self.patch.stop)
         self.reload = patch.object(wake.subprocess, 'run')
@@ -122,6 +123,54 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(wake.read(wake.wake_path(self.host)), 'enabled')
         self.assertFalse(wake.RULE.exists())
         self.assertFalse(wake.STATE.exists())
+        self.assertFalse(wake.HELPER.exists())
+
+    def unplug(self, path):
+        (self.sys / 'bus/usb/devices' / path.name).unlink()
+        for child in sorted(path.rglob('*'), reverse=True):
+            child.unlink() if child.is_file() or child.is_symlink() else child.rmdir()
+        path.rmdir()
+
+    def test_hub_wake_follows_selected_device_presence(self):
+        _, mouse, _ = self.choices()
+        wake.configure([mouse], self.bluez)
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'enabled')
+        # Unplugged: other devices on the hub must not be able to wake the laptop.
+        self.unplug(self.mouse)
+        wake.sync_hubs(wake.load_state()['controls'])
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
+        self.assertEqual(wake.read(wake.wake_path(self.host)), 'enabled')
+        self.mouse = self.add_usb('3-1', serial='mouse-serial')
+        wake.sync_hubs(wake.load_state()['controls'])
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'enabled')
+
+    def test_configure_and_reapply_with_device_absent(self):
+        _, mouse, _ = self.choices()
+        wake.configure([mouse], self.bluez)
+        self.unplug(self.mouse)
+        wake.RULE.unlink()
+        wake.HELPER.unlink()
+        wake.wake_path(self.hub).write_text('enabled\n')
+        wake.reapply()
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
+        self.assertTrue(wake.RULE.exists())
+        self.assertEqual(wake.HELPER.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(wake.HELPER.read_text(), Path(wake.__file__).read_text())
+        wake.configure([], self.bluez)
+        with self.assertRaises(RuntimeError):
+            wake.reapply()
+
+    def test_hub_rules_use_sync_helper_not_static_enable(self):
+        _, mouse, _ = self.choices()
+        wake.configure([mouse], self.bluez)
+        text = wake.RULE.read_text()
+        hub_line = 'ATTR{devpath}==' + wake.literal('0')
+        self.assertNotIn(hub_line, text)
+        self.assertIn(f'RUN+="{wake.HELPER} --sync"', text)
+        result = subprocess.Popen(['udevadm', 'verify', str(wake.RULE)], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        stdout, stderr = result.communicate()
+        self.assertEqual(result.returncode, 0, stdout + stderr)
 
     def test_uninstall_restores_serial_device_after_port_change(self):
         _, mouse, _ = self.choices()
