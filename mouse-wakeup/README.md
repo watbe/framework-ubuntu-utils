@@ -39,40 +39,26 @@ sudo bash mouse-wakeup/install.sh --device 'ID_FROM_LIST' --device 'ANOTHER_ID'
   and have a supported wake-capable USB/PCI adapter path. Selection sets
   `WakeAllowed=true` through BlueZ, which saves the per-device policy. Devices
   need not be connected if BlueZ already knows their wake capability.
-- Wake-capable USB hubs and PCI controllers along a selected device's path
-  are also enabled so they can forward wake requests. These are shared:
-  enabling the Bluetooth adapter also allows other devices whose own
-  `WakeAllowed` policy is already true to request wake.
-- USB hubs, including the root hub, are enabled **only while a selected
-  device is plugged in below them**. A hub with wake enabled also wakes the
-  laptop on any port connect/disconnect event. Internal devices on the same
-  root hub (the Framework webcam and fingerprint reader share `usb3` with the
-  USB-C ports) reset during suspend, so leaving it enabled made every suspend
-  end after a second or two, with the laptop retrying every 30 seconds while
-  the lid stayed closed. A udev rule runs a small helper on each USB add/remove
-  to keep hub wake in step with the selected devices. While a selected device
-  is connected, its hubs are enabled, so that problem can still occur while
-  docked.
+- Wake-capable PCI controllers along a selected device's path are also
+  enabled so they can forward wake requests. These are shared: enabling the
+  Bluetooth adapter also allows other devices whose own `WakeAllowed` policy
+  is already true to request wake.
+- USB hubs, including docks and the root hub, are left with wake disabled. A
+  selected device's wake request still reaches the USB controller without
+  them. Hub wake only adds wake on connect/disconnect events. On the Framework
+  13 Pro, the internal webcam and fingerprint reader share the `usb3` root hub
+  with the USB-C ports and reset during suspend, so enabling it made every
+  suspend end after a second or two. Because no hub is involved, a selected
+  device can wake the laptop from any port or dock.
 
-USB hub rules are tied to the current physical port/controller. Re-run the
-chooser after moving devices to a different dock or controller so their
-forwarding paths are included. The utility supports USB and PCI wake controls;
+Re-running the chooser on an installation from an older version turns off the
+hub wake that version enabled. The utility supports USB and PCI wake controls;
 other adapter transports are not offered unless a supported wake path exists.
 
 An exposed control means the kernel/BlueZ allows the request; it does not
 prove that the device, firmware and dock will successfully resume the laptop.
 Clicking versus movement behavior depends on the device. A manual suspend test
 is still required for each selection.
-
-## Updating an existing installation
-
-Installations made before hub wake followed device presence keep hubs enabled
-permanently. Regenerate the rules from the saved selection; the selected
-devices do not need to be connected:
-
-```sh
-sudo bash mouse-wakeup/install.sh --reapply
-```
 
 ## Removal and recovery
 
@@ -91,11 +77,7 @@ through BlueZ; if BlueZ is unavailable, bring it back and retry removal.
 Generated files:
 
 - `/etc/udev/rules.d/91-framework-input-wakeup.rules`: selected device and
-  PCI controller wake controls, reapplied on device add/bind/change, plus a
-  rule that runs the hub helper on USB add/remove.
-- `/usr/local/libexec/framework-input-wakeup`: a copy of `wake-devices.py`
-  that udev runs with `--sync` to enable or disable hub wake. It is installed
-  only when the selection includes USB hubs.
+  PCI controller wake controls, reapplied on device add/bind/change.
 - `/var/lib/framework-input-wakeup/state.json`: private undo information and
   selection IDs. No Bluetooth pairing keys are read or copied.
 
