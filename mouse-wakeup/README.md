@@ -39,15 +39,20 @@ sudo bash mouse-wakeup/install.sh --device 'ID_FROM_LIST' --device 'ANOTHER_ID'
   and have a supported wake-capable USB/PCI adapter path. Selection sets
   `WakeAllowed=true` through BlueZ, which saves the per-device policy. Devices
   need not be connected if BlueZ already knows their wake capability.
-- Wake-capable USB hubs and PCI controllers along a selected device's path
-  are also enabled so they can forward wake requests. These are shared:
-  enabling the Bluetooth adapter also allows other devices whose own
-  `WakeAllowed` policy is already true to request wake. Enabling USB hub wake
-  can also allow connection/disconnection events to wake the laptop.
+- Wake-capable PCI controllers along a selected device's path are also
+  enabled so they can forward wake requests. These are shared: enabling the
+  Bluetooth adapter also allows other devices whose own `WakeAllowed` policy
+  is already true to request wake.
+- USB hubs, including docks and the root hub, are left with wake disabled. A
+  selected device's wake request still reaches the USB controller without
+  them. Hub wake only adds wake on connect/disconnect events. On the Framework
+  13 Pro, the internal webcam and fingerprint reader share the `usb3` root hub
+  with the USB-C ports and reset during suspend, so enabling it made every
+  suspend end after a second or two. Because no hub is involved, a selected
+  device can wake the laptop from any port or dock.
 
-USB hub rules are tied to the current physical port/controller. Re-run the
-chooser after moving devices to a different dock or controller so their
-forwarding paths are included. The utility supports USB and PCI wake controls;
+Re-running the chooser on an installation from an older version turns off the
+hub wake that version enabled. The utility supports USB and PCI wake controls;
 other adapter transports are not offered unless a supported wake path exists.
 
 An exposed control means the kernel/BlueZ allows the request; it does not
@@ -72,7 +77,7 @@ through BlueZ; if BlueZ is unavailable, bring it back and retry removal.
 Generated files:
 
 - `/etc/udev/rules.d/91-framework-input-wakeup.rules`: selected device and
-  forwarding-path wake controls, reapplied on device add/bind/change.
+  PCI controller wake controls, reapplied on device add/bind/change.
 - `/var/lib/framework-input-wakeup/state.json`: private undo information and
   selection IDs. No Bluetooth pairing keys are read or copied.
 

@@ -38,7 +38,7 @@ def pci_parent(path):
     return None
 
 
-def control(path, endpoint=False):
+def control(path):
     path = path.resolve()
     if read(path / 'power/wakeup') not in ('enabled', 'disabled'):
         return None
@@ -48,19 +48,16 @@ def control(path, endpoint=False):
         result['kernel'] = path.name
         result['attrs'] = {k: read(path / k) for k in ('vendor', 'device')}
     elif bus == 'usb':
+        # Hubs are left alone. A selected device's remote wakeup reaches the
+        # host controller with hub wake disabled; hub wake only adds wake on
+        # port connect/disconnect. Internal devices on the same root hub,
+        # such as the Framework webcam and fingerprint reader, reset during
+        # suspend and would wake the laptop immediately.
+        if read(path / 'bDeviceClass') == '09':
+            return None
         result['attrs'] = {k: read(path / k) for k in ('idVendor', 'idProduct')}
-        # A USB Bluetooth radio can also be selected as a USB endpoint. Use
-        # the same identity in both roles so its undo state is shared.
-        endpoint = endpoint or read(path / 'bDeviceClass') != '09'
-        if endpoint:
-            if read(path / 'serial'):
-                result['attrs']['serial'] = read(path / 'serial')
-        else:
-            # Forwarding hubs stay tied to a physical port and controller.
-            result['attrs']['devpath'] = read(path / 'devpath')
-            result['parent'] = pci_parent(path)
-            if not result['parent']:
-                return None
+        if read(path / 'serial'):
+            result['attrs']['serial'] = read(path / 'serial')
     else:
         return None
     return result if all(result['attrs'].values()) else None
@@ -79,6 +76,8 @@ def matches(path, item):
         return False
     if item.get('kernel') and path.name != item['kernel']:
         return False
+    # Hub records from older installations are matched by port so they can
+    # be restored when the selection is replaced or removed.
     if item.get('parent') and pci_parent(path) != item['parent']:
         return False
     return all(read(path / k) == v for k, v in item['attrs'].items())
@@ -89,11 +88,11 @@ def control_paths(item):
             if matches(p.resolve(), item) and read(wake_path(p)) in ('enabled', 'disabled')]
 
 
-def ancestors(path, endpoint=False):
+def ancestors(path):
     result = []
     path = path.resolve()
-    for index, parent in enumerate((path, *path.parents)):
-        item = control(parent, endpoint=endpoint and index == 0)
+    for parent in (path, *path.parents):
+        item = control(parent)
         if item:
             result.append(item)
     return result
@@ -137,10 +136,7 @@ class BlueZ:
 def discover(bluez):
     choices = {}
     for path in (SYS / 'bus/usb/devices').glob('*'):
-        # Hubs are forwarding controls, not selection targets.
-        if read(path / 'bDeviceClass') == '09':
-            continue
-        item = control(path, endpoint=True)
+        item = control(path)  # None for hubs
         if not item or item['bus'] != 'usb':
             continue
         identity = 'usb:' + hashlib.sha256(control_key(item).encode()).hexdigest()[:16]
@@ -149,7 +145,7 @@ def discover(bluez):
             label += ' [all matching units; no serial]'
         else:
             label += ' [serial: ' + item['attrs']['serial'] + ']'
-        controls = ancestors(path, endpoint=True)
+        controls = ancestors(path)
         if identity in choices:
             choices[identity]['controls'].extend(controls)
         else:
@@ -179,8 +175,6 @@ def rule_text(controls):
         parts = ['ACTION=="add|bind|change"', f'SUBSYSTEM=="{item["bus"]}"']
         if item.get('kernel'):
             parts.append('KERNEL==' + literal(item['kernel']))
-        if item.get('parent'):
-            parts.append('KERNELS==' + literal(item['parent']))
         for attr, value in sorted(item['attrs'].items()):
             parts.append('ATTR{' + attr + '}==' + literal(value))
         parts += ['TEST=="power/wakeup"', 'ATTR{power/wakeup}="enabled"']

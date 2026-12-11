@@ -1,5 +1,6 @@
 import ctypes
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -108,20 +109,34 @@ class WakeTests(unittest.TestCase):
         wake.configure([mouse, trackpad], self.bluez)
         self.assertEqual(wake.read(wake.wake_path(self.mouse)), 'enabled')
         self.assertEqual(wake.read(wake.wake_path(self.keyboard)), 'disabled')
-        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'enabled')
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
         self.assertEqual(wake.read(wake.wake_path(self.bt)), 'enabled')
         self.assertTrue(self.bluez.allowed)
         self.assertEqual(wake.STATE.stat().st_mode & 0o777, 0o600)
         wake.configure([mouse], self.bluez)
         self.assertEqual(wake.read(wake.wake_path(self.bt)), 'disabled')
         self.assertFalse(self.bluez.allowed)
-        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'enabled')
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
         wake.configure([], self.bluez)
         self.assertEqual(wake.read(wake.wake_path(self.mouse)), 'disabled')
         self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
         self.assertEqual(wake.read(wake.wake_path(self.host)), 'enabled')
         self.assertFalse(wake.RULE.exists())
         self.assertFalse(wake.STATE.exists())
+
+    def test_reselect_restores_hub_enabled_by_older_installation(self):
+        _, mouse, _ = self.choices()
+        hub = {'bus': 'usb', 'parent': '0000:00:14.0',
+               'attrs': {'idVendor': '1d6b', 'idProduct': '0002', 'devpath': '0'}}
+        old = {'match': hub, 'originals': [{'path': str(self.hub), 'value': 'disabled'}]}
+        wake.STATE.parent.mkdir(parents=True)
+        wake.STATE.write_text(json.dumps({'version': 1, 'bluetooth': {},
+                                          'controls': {wake.control_key(hub): old}}))
+        wake.wake_path(self.hub).write_text('enabled\n')
+        wake.configure([mouse], self.bluez)
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
+        self.assertEqual(wake.read(wake.wake_path(self.mouse)), 'enabled')
+        self.assertNotIn('ATTR{devpath}', wake.RULE.read_text())
 
     def test_uninstall_restores_serial_device_after_port_change(self):
         _, mouse, _ = self.choices()
@@ -156,7 +171,7 @@ class WakeTests(unittest.TestCase):
 
     def test_generated_rules_and_literal_serials(self):
         serial = 'serial*?[x]\\value", ATTR{power/wakeup}="disabled'
-        item = wake.control(self.mouse, endpoint=True)
+        item = wake.control(self.mouse)
         item['attrs']['serial'] = serial
         text = wake.rule_text({'test': {'match': item}})
         path = Path(self.temp.name) / 'generated.rules'
