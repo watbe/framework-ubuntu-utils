@@ -138,6 +138,39 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(wake.read(wake.wake_path(self.mouse)), 'enabled')
         self.assertNotIn('ATTR{devpath}', wake.RULE.read_text())
 
+    def test_refresh_framework_hub_preserves_offline_selection_and_undo(self):
+        _, mouse, trackpad = self.choices()
+        wake.configure([mouse, trackpad], self.bluez)
+        (self.sys / 'bus/usb/devices/3-1').unlink()
+        dmi = self.sys / 'class/dmi/id'
+        dmi.mkdir(parents=True)
+        (dmi / 'sys_vendor').write_text('Framework')
+        (dmi / 'product_name').write_text('Laptop 13 Pro (Intel Core Ultra Series 3)')
+        (self.hub / 'serial').write_text(self.host.name)
+        sibling = self.add_node(self.host / 'usb4', 'usb', idVendor='1d6b', idProduct='0003',
+                                serial=self.host.name, devpath='0', wake='enabled')
+        wake.wake_path(self.hub).write_text('enabled')
+        wake.refresh()
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
+        self.assertEqual(wake.read(wake.wake_path(sibling)), 'enabled')
+        self.assertTrue(self.bluez.allowed)
+        self.assertEqual(wake.load_state()['selected'], [mouse['id'], trackpad['id']])
+        rules = wake.RULE.read_text()
+        self.assertIn(wake.literal('mouse-serial'), rules)
+        self.assertIn(wake.literal(self.host.name), rules)
+        self.assertEqual(rules.count('ATTR{power/wakeup}="disabled"'), 1)
+        self.assertNotIn('usb3', rules)
+        self.assertEqual(subprocess.Popen(['udevadm', 'verify', str(wake.RULE)]).wait(), 0)
+        wake.configure([trackpad], self.bluez)
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'disabled')
+        wake.configure([], self.bluez)
+        self.assertEqual(wake.read(wake.wake_path(self.hub)), 'enabled')
+
+    def test_refresh_requires_completed_installation(self):
+        with self.assertRaises(RuntimeError):
+            wake.refresh()
+        self.assertFalse(wake.RULE.exists())
+
     def test_uninstall_restores_serial_device_after_port_change(self):
         _, mouse, _ = self.choices()
         wake.configure([mouse], self.bluez)

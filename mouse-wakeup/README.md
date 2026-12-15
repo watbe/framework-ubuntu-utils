@@ -43,17 +43,20 @@ sudo bash mouse-wakeup/install.sh --device 'ID_FROM_LIST' --device 'ANOTHER_ID'
   enabled so they can forward wake requests. These are shared: enabling the
   Bluetooth adapter also allows other devices whose own `WakeAllowed` policy
   is already true to request wake.
-- USB hubs, including docks and the root hub, are left with wake disabled. A
-  selected device's wake request still reaches the USB controller without
-  them. Hub wake only adds wake on connect/disconnect events. On the Framework
-  13 Pro, the internal webcam and fingerprint reader share the `usb3` root hub
-  with the USB-C ports and reset during suspend, so enabling it made every
-  suspend end after a second or two. Because no hub is involved, a selected
-  device can wake the laptop from any port or dock.
+- On the Framework Laptop 13 Pro (Intel Core Ultra Series 3), the installer
+  disables wake on the internal USB 2 root hub at PCI `0000:00:14.0`. Port
+  changes during suspend can otherwise wake the laptop immediately. The rule
+  matches the controller and hub identity even if Linux renumbers `usb3`.
+  Selected devices retain their own wake permissions. Other hubs are left alone.
 
-Re-running the chooser on an installation from an older version turns off the
-hub wake that version enabled. The utility supports USB and PCI wake controls;
-other adapter transports are not offered unless a supported wake path exists.
+## Upgrade an existing installation
+
+Refresh the installed rules after updating the utility, even with your keyboard
+or mouse unplugged. This keeps the saved selection and Bluetooth permissions.
+
+```sh
+sudo bash mouse-wakeup/install.sh --refresh
+```
 
 An exposed control means the kernel/BlueZ allows the request; it does not
 prove that the device, firmware and dock will successfully resume the laptop.
@@ -77,7 +80,7 @@ through BlueZ; if BlueZ is unavailable, bring it back and retry removal.
 Generated files:
 
 - `/etc/udev/rules.d/91-framework-input-wakeup.rules`: selected device and
-  PCI controller wake controls, reapplied on device add/bind/change.
+  PCI controller wake controls plus the applicable root hub rule, reapplied on device add/bind/change.
 - `/var/lib/framework-input-wakeup/state.json`: private undo information and
   selection IDs. No Bluetooth pairing keys are read or copied.
 
